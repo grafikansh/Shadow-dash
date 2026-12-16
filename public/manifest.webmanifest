@@ -1,0 +1,10 @@
+{
+  "name": "Shadow Dash",
+  "short_name": "Shadow Dash",
+  "description": "Lightweight 2D endless runner controlled by wired earphone button.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#0b0614",
+  "theme_color": "#0b0614"
+}
