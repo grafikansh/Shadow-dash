@@ -17,10 +17,16 @@ const SUPPORTED_MEDIA_KEYS = new Set([
   'Play',
   'Pause',
   'PlayPause',
+  'AudioVolumeUp',
+  'AudioVolumeDown',
+  'VolumeUp',
+  'VolumeDown',
 ]);
 
-// Android KeyEvents & hardware media keyCodes (only matched when key/code are Unidentified/empty
-// so standard ASCII letter keys like KeyW/KeyO are never mistaken for Android media keyCodes):
+// Android KeyEvents & hardware media/headset keyCodes (only matched when key/code are Unidentified/empty
+// so standard ASCII keyboard keys like KeyW/KeyO are never mistaken for Android media keyCodes):
+// 24 = KEYCODE_VOLUME_UP (some wired earphones map button presses to volume up on Android)
+// 25 = KEYCODE_VOLUME_DOWN
 // 79 = KEYCODE_HEADSETHOOK (3.5mm wired earphone button on Android)
 // 85 = KEYCODE_MEDIA_PLAY_PAUSE
 // 86 = KEYCODE_MEDIA_STOP
@@ -28,11 +34,13 @@ const SUPPORTED_MEDIA_KEYS = new Set([
 // 88 = KEYCODE_MEDIA_PREVIOUS
 // 126 = KEYCODE_MEDIA_PLAY
 // 127 = KEYCODE_MEDIA_PAUSE
+// 174 = VK_VOLUME_DOWN
+// 175 = VK_VOLUME_UP
 // 179 = VK_MEDIA_PLAY_PAUSE
-const SUPPORTED_MEDIA_KEYCODES = new Set([79, 85, 86, 87, 88, 126, 127, 179]);
+const SUPPORTED_MEDIA_KEYCODES = new Set([24, 25, 79, 85, 86, 87, 88, 126, 127, 174, 175, 179]);
 
 /**
- * Strictly accepts only physical wired earphone / hardware media button events.
+ * Strictly accepts only physical wired earphone / hardware media & headset volume button events.
  * Explicitly rejects all normal keyboard keys (Space, Enter, ArrowUp, W, O, etc.).
  */
 export function isSupportedMediaKey(evt: MediaKeyLike): boolean {

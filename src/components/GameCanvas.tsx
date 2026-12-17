@@ -51,26 +51,33 @@ function createBackdropCache(width: number, height: number, groundY: number): HT
   const ctx = off.getContext('2d');
   if (!ctx) return off;
 
-  // Deep dark purple fantasy sky gradient
+  // Balanced dark purple fantasy twilight sky (rich indigo-violet to luminous misty amethyst)
   const sky = ctx.createLinearGradient(0, 0, 0, groundY);
-  sky.addColorStop(0, '#07030f');
-  sky.addColorStop(0.55, '#130926');
-  sky.addColorStop(1, '#271248');
+  sky.addColorStop(0, '#180b33');
+  sky.addColorStop(0.52, '#2b1457');
+  sky.addColorStop(1, '#4c2485');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, off.width, groundY);
 
-  // Subtle horizon twilight glow
+  // Soft horizon twilight mist so dark cat & cacti silhouettes pop cleanly
+  const horizonMist = ctx.createLinearGradient(0, groundY * 0.58, 0, groundY);
+  horizonMist.addColorStop(0, 'rgba(192, 132, 252, 0)');
+  horizonMist.addColorStop(1, 'rgba(192, 132, 252, 0.24)');
+  ctx.fillStyle = horizonMist;
+  ctx.fillRect(0, groundY * 0.58, off.width, groundY * 0.42);
+
+  // Subtle moonlit radial glow
   const horizonGlow = ctx.createRadialGradient(
     off.width * 0.72,
-    groundY * 0.76,
-    10,
+    groundY * 0.72,
+    12,
     off.width * 0.72,
-    groundY * 0.76,
-    off.width * 0.45,
+    groundY * 0.72,
+    off.width * 0.52,
   );
-  horizonGlow.addColorStop(0, 'rgba(168, 85, 247, 0.20)');
-  horizonGlow.addColorStop(0.5, 'rgba(126, 34, 206, 0.08)');
-  horizonGlow.addColorStop(1, 'rgba(126, 34, 206, 0)');
+  horizonGlow.addColorStop(0, 'rgba(216, 180, 254, 0.28)');
+  horizonGlow.addColorStop(0.55, 'rgba(147, 51, 234, 0.12)');
+  horizonGlow.addColorStop(1, 'rgba(147, 51, 234, 0)');
   ctx.fillStyle = horizonGlow;
   ctx.fillRect(0, 0, off.width, groundY);
 
@@ -79,13 +86,13 @@ function createBackdropCache(width: number, height: number, groundY: number): HT
   const moonY = Math.max(76, groundY * 0.26);
   const moonR = Math.min(46, Math.max(28, off.height * 0.08));
 
-  const moonHalo = ctx.createRadialGradient(moonX, moonY, moonR * 0.6, moonX, moonY, moonR * 3.2);
-  moonHalo.addColorStop(0, 'rgba(216, 180, 254, 0.22)');
-  moonHalo.addColorStop(0.5, 'rgba(147, 51, 234, 0.08)');
-  moonHalo.addColorStop(1, 'rgba(147, 51, 234, 0)');
+  const moonHalo = ctx.createRadialGradient(moonX, moonY, moonR * 0.6, moonX, moonY, moonR * 3.4);
+  moonHalo.addColorStop(0, 'rgba(233, 213, 255, 0.30)');
+  moonHalo.addColorStop(0.5, 'rgba(168, 85, 247, 0.12)');
+  moonHalo.addColorStop(1, 'rgba(168, 85, 247, 0)');
   ctx.fillStyle = moonHalo;
   ctx.beginPath();
-  ctx.arc(moonX, moonY, moonR * 3.2, 0, Math.PI * 2);
+  ctx.arc(moonX, moonY, moonR * 3.4, 0, Math.PI * 2);
   ctx.fill();
 
   // True transparent crescent moon via offscreen destination-out carve
@@ -118,15 +125,22 @@ interface GameCanvasProps {
   worldRef: React.MutableRefObject<WorldState>;
   soundRef: React.MutableRefObject<SoundFX>;
   onScoreChange: (score: number) => void;
-  onGameOver: (finalScore: number) => void;
+  onCoinChange: (coins: number) => void;
+  onGameOver: (finalScore: number, finalCoins: number) => void;
 }
 
-export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: GameCanvasProps) {
+export function GameCanvas({
+  worldRef,
+  soundRef,
+  onScoreChange,
+  onCoinChange,
+  onGameOver,
+}: GameCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const callbacksRef = useRef({ onScoreChange, onGameOver });
-  callbacksRef.current = { onScoreChange, onGameOver };
+  const callbacksRef = useRef({ onScoreChange, onCoinChange, onGameOver });
+  callbacksRef.current = { onScoreChange, onCoinChange, onGameOver };
 
   useEffect(() => {
     const container = containerRef.current;
@@ -227,6 +241,8 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
     let assets: SpriteAssets = {
       catCanvas: null,
       cactusCanvases: [],
+      coinCanvas: null,
+      auraCanvas: null,
     };
     loadSpriteAssets().then((loaded) => {
       if (!disposed) {
@@ -237,8 +253,10 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
 
     let lastTime = performance.now();
     let lastReportedScore = -1;
+    let lastReportedCoins = -1;
     let lastStatus: GameStatus = worldRef.current.status;
     let runDustAccum = 0;
+    let auraTrailAccum = 0;
 
     const frame = (now: number) => {
       if (disposed) return;
@@ -297,6 +315,25 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
         }
       }
 
+      if (world.justCollectedCoin) {
+        soundRef.current.playCoin();
+        const cx = world.lastCoinX;
+        const cy = groundY - world.lastCoinY;
+        for (let i = 0; i < 7; i++) {
+          const angle = (i / 7) * Math.PI * 2;
+          const spd = 70 + Math.random() * 80;
+          spawnParticle(
+            cx,
+            cy,
+            Math.cos(angle) * spd - world.speed * 0.15,
+            Math.sin(angle) * spd - 40,
+            0.32 + Math.random() * 0.1,
+            3 + Math.random() * 1.5,
+            i % 2 === 0 ? '#fde047' : '#e879f9',
+          );
+        }
+      }
+
       if (world.status === 'playing' && world.player.isGrounded) {
         runDustAccum += dt * world.speed;
         if (runDustAccum > 48) {
@@ -309,6 +346,20 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
             0.24,
             2.4,
             '#9333ea',
+          );
+        }
+      } else if (world.status === 'playing' && !world.player.isGrounded && world.jumpStyle === 'aura') {
+        auraTrailAccum += dt;
+        if (auraTrailAccum > 0.03) {
+          auraTrailAccum = 0;
+          spawnParticle(
+            world.player.x + world.player.width * 0.35 + (Math.random() - 0.5) * 26,
+            groundY - world.player.y - world.player.height * 0.4 + (Math.random() - 0.5) * 24,
+            -world.speed * 0.35 - Math.random() * 50,
+            (Math.random() - 0.5) * 55,
+            0.3 + Math.random() * 0.12,
+            3.2,
+            Math.random() > 0.4 ? '#e879f9' : '#c084fc',
           );
         }
       }
@@ -327,7 +378,7 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
         pt.vy += 380 * dt;
       }
 
-      // Push discrete integer score updates to DOM without React re-render
+      // Push discrete integer score & coin updates to DOM without React re-render
       if (world.status === 'playing' && world.score !== lastReportedScore) {
         lastReportedScore = world.score;
         callbacksRef.current.onScoreChange(world.score);
@@ -335,15 +386,24 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
         lastReportedScore = 0;
       }
 
+      if (world.status === 'playing' && world.coinsCollected !== lastReportedCoins) {
+        lastReportedCoins = world.coinsCollected;
+        callbacksRef.current.onCoinChange(world.coinsCollected);
+      } else if (world.status === 'title' && lastReportedCoins !== 0) {
+        lastReportedCoins = 0;
+      }
+
       if (prevStatus === 'playing' && world.status === 'gameover') {
         soundRef.current.playGameOver();
         lastStatus = 'gameover';
-        callbacksRef.current.onGameOver(world.score);
+        callbacksRef.current.onGameOver(world.score, world.coinsCollected);
       } else if (world.status !== lastStatus) {
         lastStatus = world.status;
         if (world.status === 'playing') {
           lastReportedScore = 0;
+          lastReportedCoins = 0;
           callbacksRef.current.onScoreChange(0);
+          callbacksRef.current.onCoinChange(0);
         }
       }
 
@@ -376,13 +436,13 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
 
       // 3. Far Parallax Fantasy Mountain Ridge
       const farOffset = (world.distance * 0.14) % 320;
-      ctx.fillStyle = '#170a2e';
+      ctx.fillStyle = '#31185e';
       ctx.beginPath();
       ctx.moveTo(0, groundY);
       for (let x = -farOffset - 320; x <= logicalW + 320; x += 160) {
-        ctx.lineTo(x + 55, groundY - 82);
+        ctx.lineTo(x + 55, groundY - 84);
         ctx.lineTo(x + 115, groundY - 46);
-        ctx.lineTo(x + 160, groundY - 96);
+        ctx.lineTo(x + 160, groundY - 98);
       }
       ctx.lineTo(logicalW + 320, groundY);
       ctx.closePath();
@@ -390,7 +450,7 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
 
       // 4. Mid Parallax Gothic Spires & Mesas
       const midOffset = (world.distance * 0.34) % 240;
-      ctx.fillStyle = '#221040';
+      ctx.fillStyle = '#241047';
       ctx.beginPath();
       ctx.moveTo(0, groundY);
       for (let x = -midOffset - 240; x <= logicalW + 240; x += 240) {
@@ -406,17 +466,17 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
       ctx.fill();
 
       // 5. Ground Surface & Scrolling Texture Pebbles
-      ctx.fillStyle = '#0d0618';
+      ctx.fillStyle = '#190c33';
       ctx.fillRect(0, groundY, logicalW, logicalH - groundY);
 
-      ctx.fillStyle = '#a855f7';
+      ctx.fillStyle = '#c084fc';
       ctx.fillRect(0, groundY, logicalW, 2.5);
-      ctx.fillStyle = 'rgba(216, 180, 254, 0.25)';
-      ctx.fillRect(0, groundY + 2.5, logicalW, 4);
+      ctx.fillStyle = 'rgba(216, 180, 254, 0.32)';
+      ctx.fillRect(0, groundY + 2.5, logicalW, 5);
 
       const pebbleSpacing = 64;
       const pebbleOffset = world.distance % pebbleSpacing;
-      ctx.fillStyle = '#3b1c63';
+      ctx.fillStyle = '#53288f';
       for (let x = -pebbleOffset; x < logicalW + pebbleSpacing; x += pebbleSpacing) {
         ctx.fillRect(x + 8, groundY + 14, 14, 2.5);
         ctx.fillRect(x + 36, groundY + 26, 8, 2);
@@ -450,6 +510,23 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
         }
       }
 
+      // 6b. Active Collectible Shadow Coins
+      for (let i = 0; i < world.coins.length; i++) {
+        const c = world.coins[i];
+        if (!c.active) continue;
+        const bobY = Math.sin(c.phase) * 4;
+        const cy = groundY - c.y + bobY;
+        if (assets.coinCanvas) {
+          const drawSize = c.radius * 3.1;
+          ctx.drawImage(assets.coinCanvas, c.x - drawSize * 0.5, cy - drawSize * 0.5, drawSize, drawSize);
+        } else {
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.arc(c.x, cy, c.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       // 7. Ground & Air Dust/Ember Particles
       for (let i = 0; i < PARTICLE_POOL_SIZE; i++) {
         const pt = particles[i];
@@ -460,7 +537,7 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
       }
       ctx.globalAlpha = 1;
 
-      // 8. Main Character: Provided Black-Purple Cat (Right-Facing, Grounded, Animated)
+      // 8. Main Character: Provided Black-Purple Cat (Right-Facing, Grounded, 3 Jump Styles)
       const p = world.player;
       const anchorX = p.x + p.width * 0.5;
       const anchorY = groundY - p.y + 1;
@@ -472,21 +549,46 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
       ctx.ellipse(anchorX - 2, groundY + 3, 28 * shadowScale, 5 * shadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Aura jump style: luminous pulsing violet-magenta energy halo around cat while airborne
+      if (!p.isGrounded && world.jumpStyle === 'aura' && assets.auraCanvas) {
+        const pulse = 1 + Math.sin(world.elapsed * 18) * 0.07;
+        const auraW = p.width * 1.48 * pulse;
+        const auraH = p.height * 1.48 * pulse;
+        ctx.drawImage(
+          assets.auraCanvas,
+          anchorX - auraW * 0.5,
+          anchorY - p.height * 0.52 - auraH * 0.5,
+          auraW,
+          auraH,
+        );
+      }
+
       // Subtle running stride squash + tilt anchored firmly at paws on ground
       const runBobScaleY = p.isGrounded && world.status === 'playing' ? 1 + Math.sin(p.gaitPhase * 2) * 0.035 : 1;
       const runBobScaleX = p.isGrounded && world.status === 'playing' ? 1 - Math.sin(p.gaitPhase * 2) * 0.025 : 1;
 
       ctx.save();
-      ctx.translate(anchorX, anchorY);
-      ctx.rotate(p.tilt);
-      ctx.scale(p.scaleX * runBobScaleX, p.scaleY * runBobScaleY);
-
-      if (assets.catCanvas) {
-        ctx.drawImage(assets.catCanvas, -p.width * 0.5, -p.height, p.width, p.height);
+      if (!p.isGrounded && world.jumpStyle === 'flip') {
+        // Backflip around the cat's center of mass
+        ctx.translate(anchorX, anchorY - p.height * 0.5);
+        ctx.rotate(p.flipAngle);
+        ctx.scale(p.scaleX, p.scaleY);
+        if (assets.catCanvas) {
+          ctx.drawImage(assets.catCanvas, -p.width * 0.5, -p.height * 0.5, p.width, p.height);
+        } else {
+          ctx.fillStyle = '#140824';
+          ctx.fillRect(-p.width * 0.35, -p.height * 0.42, p.width * 0.7, p.height * 0.85);
+        }
       } else {
-        // Fallback while sprite image decodes on very first frame
-        ctx.fillStyle = '#140824';
-        ctx.fillRect(-p.width * 0.35, -p.height * 0.85, p.width * 0.7, p.height * 0.85);
+        ctx.translate(anchorX, anchorY);
+        ctx.rotate(p.tilt);
+        ctx.scale(p.scaleX * runBobScaleX, p.scaleY * runBobScaleY);
+        if (assets.catCanvas) {
+          ctx.drawImage(assets.catCanvas, -p.width * 0.5, -p.height, p.width, p.height);
+        } else {
+          ctx.fillStyle = '#140824';
+          ctx.fillRect(-p.width * 0.35, -p.height * 0.85, p.width * 0.7, p.height * 0.85);
+        }
       }
       ctx.restore();
 
@@ -509,7 +611,7 @@ export function GameCanvas({ worldRef, soundRef, onScoreChange, onGameOver }: Ga
   }, [worldRef, soundRef]);
 
   return (
-    <div ref={containerRef} className="fixed inset-0 overflow-hidden bg-[#0b0614]">
+    <div ref={containerRef} className="fixed inset-0 overflow-hidden bg-[#180b33]">
       <canvas
         ref={canvasRef}
         data-testid="game-canvas"

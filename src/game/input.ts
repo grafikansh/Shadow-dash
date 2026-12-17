@@ -5,9 +5,15 @@ export interface EarphoneSupportStatus {
   sessionActive: boolean;
 }
 
-function createSilentWavUrl(): string {
+/**
+ * Builds a 10-second ultra-quiet (-65 dBFS) 38 Hz PCM WAV stream.
+ * Chromium Android requires >= 5s audio duration and non-zero sample energy
+ * at volume=1.0 to grant MediaSession audio focus for wired headset buttons.
+ */
+function createSubAudibleWavUrl(): string {
   const sampleRate = 8000;
-  const numSamples = sampleRate; // 1 second of pure zero-amplitude PCM silence
+  const durationSec = 10;
+  const numSamples = sampleRate * durationSec;
   const buffer = new ArrayBuffer(44 + numSamples * 2);
   const view = new DataView(buffer);
 
@@ -30,7 +36,12 @@ function createSilentWavUrl(): string {
   view.setUint16(34, 16, true); // Bits per sample
   writeAscii(36, 'data');
   view.setUint32(40, numSamples * 2, true);
-  // Data bytes remain 0 (true digital silence)
+
+  for (let i = 0; i < numSamples; i++) {
+    // +/- 18 out of 32767 (~ -65 dBFS at 38 Hz) — virtually silent, passes Android silence & duration gates
+    const sample = Math.round(Math.sin((2 * Math.PI * 38 * i) / sampleRate) * 18);
+    view.setInt16(44 + i * 2, sample, true);
+  }
 
   const blob = new Blob([buffer], { type: 'audio/wav' });
   return URL.createObjectURL(blob);
@@ -42,6 +53,8 @@ const MEDIA_SESSION_ACTIONS: MediaSessionAction[] = [
   'stop',
   'nexttrack',
   'previoustrack',
+  'seekbackward',
+  'seekforward',
 ];
 
 export class EarphoneInputController {
@@ -51,20 +64,37 @@ export class EarphoneInputController {
   private wavUrl: string | null = null;
   private active = false;
   private disposed = false;
+  private lastKeyDownAt = -Infinity;
 
   readonly mediaSessionSupported: boolean =
     typeof navigator !== 'undefined' && 'mediaSession' in navigator;
 
   constructor(onJump: () => void) {
     this.onJump = onJump;
-    window.addEventListener('keydown', this.handleKeyDown, { passive: false });
+    window.addEventListener('keydown', this.handleKeyDown, { capture: true, passive: false });
+    window.addEventListener('keyup', this.handleKeyUp, { capture: true, passive: false });
   }
 
   private handleKeyDown = (e: KeyboardEvent): void => {
     if (this.disposed) return;
     if (!isSupportedMediaKey(e)) return;
     e.preventDefault();
-    if (this.deduper.shouldAccept('keydown', performance.now())) {
+    e.stopPropagation();
+    const now = performance.now();
+    this.lastKeyDownAt = now;
+    if (this.deduper.shouldAccept('keydown', now)) {
+      this.onJump();
+    }
+  };
+
+  private handleKeyUp = (e: KeyboardEvent): void => {
+    if (this.disposed) return;
+    if (!isSupportedMediaKey(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const now = performance.now();
+    if (now - this.lastKeyDownAt < 800) return;
+    if (this.deduper.shouldAccept('keydown', now)) {
       this.onJump();
     }
   };
@@ -100,14 +130,20 @@ export class EarphoneInputController {
     }
 
     if (!this.audioEl) {
-      this.wavUrl = createSilentWavUrl();
+      this.wavUrl = createSubAudibleWavUrl();
       const audio = document.createElement('audio');
       audio.src = this.wavUrl;
       audio.loop = true;
       audio.preload = 'auto';
-      // Non-zero volume on a zero-sample WAV ensures Android Chrome retains MediaSession focus
-      audio.volume = 0.05;
+      audio.volume = 1.0;
       audio.setAttribute('playsinline', '');
+      audio.setAttribute('aria-hidden', 'true');
+      audio.style.position = 'fixed';
+      audio.style.width = '0';
+      audio.style.height = '0';
+      audio.style.opacity = '0';
+      audio.style.pointerEvents = 'none';
+      document.body?.appendChild(audio);
       this.audioEl = audio;
     }
 
@@ -128,6 +164,17 @@ export class EarphoneInputController {
           });
         }
         navigator.mediaSession.playbackState = sessionActive ? 'playing' : 'none';
+        if (typeof navigator.mediaSession.setPositionState === 'function') {
+          try {
+            navigator.mediaSession.setPositionState({
+              duration: 10,
+              playbackRate: 1,
+              position: 0,
+            });
+          } catch {
+            // Ignore if unsupported
+          }
+        }
         for (const action of MEDIA_SESSION_ACTIONS) {
           try {
             navigator.mediaSession.setActionHandler(action, this.handleMediaSessionAction);
@@ -163,7 +210,8 @@ export class EarphoneInputController {
   dispose(): void {
     this.disposed = true;
     this.active = false;
-    window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('keydown', this.handleKeyDown, { capture: true });
+    window.removeEventListener('keyup', this.handleKeyUp, { capture: true });
     if (this.mediaSessionSupported) {
       for (const action of MEDIA_SESSION_ACTIONS) {
         try {
@@ -176,6 +224,7 @@ export class EarphoneInputController {
     if (this.audioEl) {
       this.audioEl.pause();
       this.audioEl.src = '';
+      this.audioEl.remove();
       this.audioEl = null;
     }
     if (this.wavUrl) {

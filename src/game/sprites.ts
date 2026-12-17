@@ -6,6 +6,8 @@ export const CAT_IMAGE_PATH = '/assets/aistudio/IMG-20261216-WA0012_3f53cc4a.jpg
 export interface SpriteAssets {
   catCanvas: HTMLCanvasElement | null;
   cactusCanvases: HTMLCanvasElement[];
+  coinCanvas: HTMLCanvasElement | null;
+  auraCanvas: HTMLCanvasElement | null;
 }
 
 function isCheckerboardOrOuterGlow(r: number, g: number, b: number): boolean {
@@ -291,8 +293,108 @@ function buildCactusSprite(variant: CactusVariant): HTMLCanvasElement {
   return canvas;
 }
 
+function buildCoinSprite(): HTMLCanvasElement {
+  const size = 64;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const r = 18;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  // Soft outer golden-violet halo
+  const halo = ctx.createRadialGradient(cx, cy, r * 0.4, cx, cy, size * 0.48);
+  halo.addColorStop(0, 'rgba(251, 191, 36, 0.36)');
+  halo.addColorStop(0.65, 'rgba(217, 70, 239, 0.14)');
+  halo.addColorStop(1, 'rgba(217, 70, 239, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.48, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Dark outline ring
+  ctx.fillStyle = '#1b0933';
+  ctx.beginPath();
+  ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rich gold coin body gradient
+  const grad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+  grad.addColorStop(0, '#fef08a');
+  grad.addColorStop(0.45, '#fbbf24');
+  grad.addColorStop(1, '#d97706');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Inner embossed rim
+  ctx.strokeStyle = '#fef9c3';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r - 4, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Fantasy star crest inside coin
+  ctx.fillStyle = '#4c1d95';
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 8);
+  ctx.lineTo(cx + 2.6, cy - 2.6);
+  ctx.lineTo(cx + 8, cy);
+  ctx.lineTo(cx + 2.6, cy + 2.6);
+  ctx.lineTo(cx, cy + 8);
+  ctx.lineTo(cx - 2.6, cy + 2.6);
+  ctx.lineTo(cx - 8, cy);
+  ctx.lineTo(cx - 2.6, cy - 2.6);
+  ctx.closePath();
+  ctx.fill();
+
+  return canvas;
+}
+
+function buildAuraSprite(): HTMLCanvasElement {
+  const w = 220;
+  const h = 196;
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const glow = ctx.createRadialGradient(cx, cy, 18, cx, cy, w * 0.46);
+  glow.addColorStop(0, 'rgba(232, 121, 249, 0.52)');
+  glow.addColorStop(0.48, 'rgba(168, 85, 247, 0.34)');
+  glow.addColorStop(0.8, 'rgba(126, 34, 206, 0.14)');
+  glow.addColorStop(1, 'rgba(126, 34, 206, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, w * 0.46, h * 0.44, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp inner energy ring
+  ctx.strokeStyle = 'rgba(240, 171, 252, 0.72)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, w * 0.34, h * 0.32, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(192, 132, 252, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, w * 0.40, h * 0.38, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  return canvas;
+}
+
 export async function loadSpriteAssets(): Promise<SpriteAssets> {
   const cactusCanvases = CACTUS_SPECS.map((s) => buildCactusSprite(s.variant));
+  const coinCanvas = buildCoinSprite();
+  const auraCanvas = buildAuraSprite();
 
   const catCanvas = await new Promise<HTMLCanvasElement | null>((resolve) => {
     const img = new Image();
@@ -307,5 +409,5 @@ export async function loadSpriteAssets(): Promise<SpriteAssets> {
     img.src = CAT_IMAGE_PATH;
   });
 
-  return { catCanvas, cactusCanvases };
+  return { catCanvas, cactusCanvases, coinCanvas, auraCanvas };
 }
